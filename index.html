@@ -754,13 +754,22 @@
       try {
         const raw = localStorage.getItem(MY_TICKET_KEY);
         const dot = document.getElementById("ticket-dot");
-        if (!raw) return;
-        const t = JSON.parse(raw);
-        if (t && t.name) {
-          if (dot) dot.className = "w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping";
-          document.getElementById("ticket-guest-name").textContent = t.name;
-          document.getElementById("ticket-guest-count").textContent = t.guestsCount ? `${t.guestsCount} persona(s)` : "Confirmado";
-          document.getElementById("ticket-guest-gifts").textContent = t.gifts || "Sin regalo registrado";
+        if (raw) {
+          const t = JSON.parse(raw);
+          if (t && t.name) {
+            if (dot) dot.className = "w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping";
+            document.getElementById("ticket-guest-name").textContent = t.name;
+            document.getElementById("ticket-guest-count").textContent = t.guestsCount ? `${t.guestsCount} persona(s)` : "Confirmado";
+            document.getElementById("ticket-guest-gifts").textContent = t.gifts || "Sin regalo registrado";
+            return;
+          }
+        }
+        // Si no hay pase en este dispositivo, revisar si hay confirmaciones cargadas en la nube
+        const confirmed = (appState.rsvps || []).filter(r => (r.guestsCount && r.guestsCount > 0) || (r.gifts && r.gifts !== "Mensaje"));
+        if (confirmed.length > 0) {
+          document.getElementById("ticket-guest-name").textContent = "Busca tu nombre abajo";
+          document.getElementById("ticket-guest-count").textContent = `${confirmed.length} invitado(s) en nube`;
+          document.getElementById("ticket-guest-gifts").textContent = "Escribe tu nombre para ver tu regalo";
         }
       } catch (e) {}
     }
@@ -768,13 +777,45 @@
     window.lookupGuestGiftByName = function() {
       const q = (document.getElementById("ticket-lookup-input").value || "").trim().toLowerCase();
       const out = document.getElementById("ticket-lookup-result");
-      if (!q) { out.textContent = "Escribe un nombre."; return; }
-      const matches = appState.rsvps.filter(r => (r.name || "").toLowerCase().includes(q) && (r.guestsCount > 0 || (r.gifts && r.gifts !== "Mensaje")));
+      if (!q) { out.textContent = "Escribe tu nombre para buscar en la nube."; return; }
+
+      // Buscar en confirmaciones/regalos guardados en la nube
+      const matches = (appState.rsvps || []).filter(r =>
+        (r.name || "").toLowerCase().includes(q) &&
+        ((r.guestsCount && r.guestsCount > 0) || (r.gifts && r.gifts !== "Mensaje"))
+      );
+
       if (!matches.length) {
-        out.textContent = "No se encontró regalo guardado con ese nombre.";
+        out.innerHTML = `<span class="text-blush-500 font-semibold">No se encontró un regalo con "${escapeHTML(q)}" en este momento. Si ya sincronizó la nube, intenta de nuevo en unos segundos.</span>`;
         return;
       }
-      out.innerHTML = matches.map(m => `<div class="p-2 rounded-lg bg-white border border-gold-200 mt-1"><strong>${escapeHTML(m.name)}</strong> • Regalo: <span class="text-blush-500 font-bold">${escapeHTML(m.gifts || "-")}</span></div>`).join("");
+
+      const first = matches[0];
+      // Actualizar la tarjeta principal del pase con el resultado encontrado
+      document.getElementById("ticket-guest-name").textContent = first.name;
+      document.getElementById("ticket-guest-count").textContent = first.guestsCount ? `${first.guestsCount} persona(s)` : "Confirmado";
+      document.getElementById("ticket-guest-gifts").textContent = first.gifts || "Sin regalo registrado";
+
+      try {
+        localStorage.setItem(MY_TICKET_KEY, JSON.stringify({
+          name: first.name,
+          guestsCount: first.guestsCount || 0,
+          gifts: first.gifts || ""
+        }));
+      } catch (e) {}
+
+      out.innerHTML = matches.map(m => `
+        <div class="p-2.5 rounded-xl bg-white border border-emerald-300 mt-1.5 text-plum-900">
+          <div class="font-bold">✅ ${escapeHTML(m.name)} (${m.guestsCount || 0} cupo(s))</div>
+          <div class="text-blush-500 font-bold mt-0.5">🎁 Regalo: ${escapeHTML(m.gifts || "No especificado")}</div>
+        </div>
+      `).join("");
+    };
+
+    window.openTicketModal = () => {
+      syncCloud();
+      checkTicket();
+      document.getElementById("ticket-modal").classList.replace("hidden", "flex");
     };
 
     window.openTicketModal = () => { checkTicket(); document.getElementById("ticket-modal").classList.replace("hidden", "flex"); };
